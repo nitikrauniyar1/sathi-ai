@@ -1,6 +1,6 @@
 import { AIError, openStream, readText, type ChatTurn } from "@/lib/ai";
-import { needsSearch, webSearch, type SearchResult } from "@/lib/search";
-import type { SearchMode, StreamEvent } from "@/lib/types";
+import { needsSearch, SearchError, webSearch, type SearchResult } from "@/lib/search";
+import type { AIProvider, SearchMode, SearchProvider, StreamEvent } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -152,7 +152,7 @@ async function askGeminiAboutFile(
         candidates?: { content?: { parts?: { text?: string }[] } }[];
       };
       const output = result.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("");
-      if (output) return output;
+      if (output) return { text: output, model };
       console.error(`[file-model] Gemini ${model} returned no text for the attachment.`);
     }
     throw new AIError(unavailable ? "unavailable" : "file-error");
@@ -241,6 +241,12 @@ export async function POST(req: Request) {
     }
   }
   const mode: SearchMode = ["auto", "always", "off"].includes(body?.search) ? body.search : "auto";
+  const provider: AIProvider = ["groq", "gemini", "openrouter"].includes(body?.provider)
+    ? body.provider
+    : "groq";
+  const searchProvider: SearchProvider = ["auto", "tavily", "langsearch", "you"].includes(body?.searchProvider)
+    ? body.searchProvider
+    : "auto";
   const last = history.at(-1);
 
   if (!last || last.role !== "user") {
@@ -262,28 +268,29 @@ export async function POST(req: Request) {
         const wantSearch = mode === "always" || (mode === "auto" && needsSearch(question));
 
         if (wantSearch) {
-          const key = process.env.TAVILY_API_KEY?.trim();
-          if (!key) {
-            send({ type: "notice", value: "no-search-key" });
-          } else {
-            send({ type: "status", value: "searching" });
-            // Short follow-ups ("and in Pokhara?") need the previous question too.
-            const previousContent = history
-              .filter((m) => m.role === "user")
-              .at(-2)
-              ?.content;
-            const previous = typeof previousContent === "string"
-              ? previousContent.split(/\n\n\[Attached (?:file|image):/)[0]
-              : undefined;
-            const query =
-              question.length < 40 && previous
-                ? `${previous.slice(0, 200)} ${question}`
-                : question;
-            try {
-              results = await webSearch(query, key);
-              send({ type: "sources", value: results.map(({ title, url }) => ({ title, url })) });
-            } catch (err) {
-              console.error("[search]", err);
+          send({ type: "status", value: "searching" });
+          // Short follow-ups ("and in Pokhara?") need the previous question too.
+          const previousContent = history
+            .filter((m) => m.role === "user")
+            .at(-2)
+            ?.content;
+          const previous = typeof previousContent === "string"
+            ? previousContent.split(/\n\n\[Attached (?:file|image):/)[0]
+            : undefined;
+          const query =
+            question.length < 40 && previous
+              ? `${previous.slice(0, 200)} ${question}`
+              : question;
+          try {
+            const search = await webSearch(query, searchProvider);
+            results = search.results;
+            send({ type: "search-provider", value: search.provider });
+            send({ type: "sources", value: results.map(({ title, url }) => ({ title, url })) });
+          } catch (err) {
+            if (err instanceof SearchError && err.code === "no-key") {
+              send({ type: "notice", value: "no-search-key" });
+            } else {
+              console.error("[search] both configured search providers failed:", err);
               send({ type: "notice", value: "search-failed" });
             }
           }
@@ -292,13 +299,22 @@ export async function POST(req: Request) {
         send({ type: "status", value: "thinking" });
         if (attachment) {
           const answer = await askGeminiAboutFile(attachment, history, systemPrompt(results), req.signal);
-          send({ type: "text", value: answer });
+          send({ type: "model", value: { provider: "gemini", name: answer.model } });
+          send({ type: "text", value: answer.text });
         } else {
           const upstream = await openStream(
             [{ role: "system", content: systemPrompt(results) }, ...history],
             req.signal,
+            wantSearch ? "gemini" : provider,
           );
-          for await (const text of readText(upstream)) send({ type: "text", value: text });
+          send({ type: "model", value: { provider: upstream.provider, name: upstream.model } });
+          for await (const text of readText(upstream.body, (model) => {
+            if (model !== upstream.model) {
+              send({ type: "model", value: { provider: upstream.provider, name: model } });
+            }
+          })) {
+            send({ type: "text", value: text });
+          }
         }
       } catch (err) {
         if (!req.signal.aborted) {

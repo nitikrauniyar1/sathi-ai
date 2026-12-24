@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ErrorCode, Message, SearchMode, StreamEvent } from "@/lib/types";
+import type { AIProvider, ErrorCode, Message, SearchMode, SearchProvider, StreamEvent } from "@/lib/types";
 
 const STORAGE_KEY = "sathi-chat";
 
@@ -37,6 +37,8 @@ export function useChat() {
   const run = useCallback(async (
     history: Message[],
     search: SearchMode,
+    provider: AIProvider,
+    searchProvider: SearchProvider,
     attachment?: { name: string; type: string; data: string },
   ) => {
     const controller = new AbortController();
@@ -59,6 +61,8 @@ export function useChat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           search,
+          provider,
+          searchProvider,
           attachment,
           messages: history
             .filter((m) => !m.error)
@@ -88,6 +92,8 @@ export function useChat() {
           if (event.type === "status") setStatus(event.value);
           if (event.type === "notice") setNotice(event.value);
           if (event.type === "sources") reply.sources = event.value;
+          if (event.type === "model") reply.model = event.value;
+          if (event.type === "search-provider") reply.searchProvider = event.value;
           if (event.type === "text") {
             setStatus("writing");
             reply.content += event.value;
@@ -109,21 +115,27 @@ export function useChat() {
     setStatus("idle");
   }, []);
 
-  const send = (text: string, search: SearchMode, attachment?: { name: string; type: string; data: string }) => {
+  const send = (
+    text: string,
+    search: SearchMode,
+    provider: AIProvider,
+    searchProvider: SearchProvider,
+    attachment?: { name: string; type: string; data: string },
+  ) => {
     const content = text.trim();
     if (!content || status !== "idle") return;
     const id = newId();
     const userContent = attachment ? `${content}\n\n[Attached file: ${attachment.name}]` : content;
     if (attachment) attachments.current.set(id, attachment);
-    run([...messages, { id, role: "user", content: userContent }], search, attachment);
+    run([...messages, { id, role: "user", content: userContent }], search, provider, searchProvider, attachment);
   };
 
-  const retry = (search: SearchMode) => {
+  const retry = (search: SearchMode, provider: AIProvider, searchProvider: SearchProvider) => {
     if (status !== "idle") return;
     const lastUser = messages.findLastIndex((m) => m.role === "user");
     if (lastUser >= 0) {
       const message = messages[lastUser];
-      run(messages.slice(0, lastUser + 1), search, attachments.current.get(message.id));
+      run(messages.slice(0, lastUser + 1), search, provider, searchProvider, attachments.current.get(message.id));
     }
   };
 

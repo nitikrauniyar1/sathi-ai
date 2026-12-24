@@ -1,14 +1,25 @@
-import type { ErrorCode } from "./types";
+import type { AIProvider, ErrorCode } from "./types";
 
 export type ChatTurn = { role: "system" | "user" | "assistant"; content: string };
 
-type Target = { url: string; key: string; model: string; extra: Record<string, unknown> };
+type Target = {
+  url: string;
+  key: string;
+  provider: AIProvider;
+  model: string;
+  extra: Record<string, unknown>;
+};
 
 /** Models are tried in this order. If one is busy or fails, the next one is used. */
-function targets(): Target[] {
-  const list: Target[] = [];
+function targets(preferredProvider: AIProvider): Target[] {
+  const grouped: Record<AIProvider, Target[]> = {
+    groq: [],
+    gemini: [],
+    openrouter: [],
+  };
   const groq = process.env.GROQ_API_KEY?.trim();
   const gemini = process.env.GEMINI_API_KEY?.trim();
+  const openrouter = process.env.OPENROUTER_API_KEY?.trim();
 
   if (groq) {
     const url = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
@@ -23,29 +34,46 @@ function targets(): Target[] {
         extra.reasoning_effort = "low";
         extra.include_reasoning = false;
       }
-      list.push({ url, key: groq, model, extra });
+      grouped.groq.push({ url, key: groq, provider: "groq", model, extra });
     }
   }
 
   if (gemini) {
-    list.push({
+    grouped.gemini.push({
       url: process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai",
       key: gemini,
+      provider: "gemini",
       model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
       extra: {},
     });
     const backupModel = process.env.GEMINI_BACKUP_MODEL || "gemini-3.5-flash-lite";
     if (backupModel !== (process.env.GEMINI_MODEL || "gemini-3.8-flash")) {
-      list.push({
+      grouped.gemini.push({
         url: process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai",
         key: gemini,
+        provider: "gemini",
         model: backupModel,
         extra: {},
       });
     }
   }
 
-  return list;
+  if (openrouter) {
+    grouped.openrouter.push({
+      url: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
+      key: openrouter,
+      provider: "openrouter",
+      model: process.env.OPENROUTER_MODEL || "openrouter/free",
+      extra: {},
+    });
+  }
+
+  const fallbackOrder: AIProvider[] = preferredProvider === "gemini"
+    ? ["gemini", "groq", "openrouter"]
+    : preferredProvider === "openrouter"
+      ? ["openrouter", "groq", "gemini"]
+      : ["groq", "gemini", "openrouter"];
+  return fallbackOrder.flatMap((provider) => grouped[provider]);
 }
 
 export class AIError extends Error {
@@ -54,9 +82,9 @@ export class AIError extends Error {
   }
 }
 
-/** Returns the streaming response of the first model that accepts the request. */
-export async function openStream(messages: ChatTurn[], signal: AbortSignal) {
-  const list = targets();
+/** Returns the stream and identity of the first model that accepts the request. */
+export async function openStream(messages: ChatTurn[], signal: AbortSignal, preferredProvider: AIProvider = "groq") {
+  const list = targets(preferredProvider);
   if (list.length === 0) throw new AIError("no-key");
 
   let code: ErrorCode = "failed";
@@ -73,7 +101,7 @@ export async function openStream(messages: ChatTurn[], signal: AbortSignal) {
         signal: AbortSignal.any([signal, startTimer.signal]),
       }).finally(() => clearTimeout(timer));
 
-      if (res.ok && res.body) return res.body;
+      if (res.ok && res.body) return { body: res.body, provider: t.provider, model: t.model };
 
       console.error(`[ai] ${t.model} returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
       if (res.status === 429 || res.status === 413) code = "rate-limit";
@@ -89,7 +117,7 @@ export async function openStream(messages: ChatTurn[], signal: AbortSignal) {
 }
 
 /** Turns the provider's server-sent events into plain text pieces. */
-export async function* readText(body: ReadableStream<Uint8Array>) {
+export async function* readText(body: ReadableStream<Uint8Array>, onModel?: (model: string) => void) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -106,6 +134,7 @@ export async function* readText(body: ReadableStream<Uint8Array>) {
       if (!data || data === "[DONE]") continue;
       const json = JSON.parse(data);
       if (json.error) throw new AIError("failed");
+      if (typeof json.model === "string") onModel?.(json.model);
       const text: string | undefined = json.choices?.[0]?.delta?.content;
       if (text) yield text;
     }

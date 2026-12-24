@@ -5,12 +5,14 @@ import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 import { useChat } from "@/hooks/useChat";
 import { TEXT, type Lang } from "@/lib/text";
-import type { SearchMode } from "@/lib/types";
+import type { AIProvider, SearchMode, SearchProvider } from "@/lib/types";
 
 export function Chat() {
   const { messages, status, notice, send, retry, stop, clear } = useChat();
   const [lang, setLang] = useState<Lang>("en");
   const [search, setSearch] = useState<SearchMode>("auto");
+  const [provider, setProvider] = useState<AIProvider>("groq");
+  const [searchProvider, setSearchProvider] = useState<SearchProvider>("auto");
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const t = TEXT[lang];
@@ -25,6 +27,19 @@ export function Chat() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    try {
+      const savedProvider = localStorage.getItem("sathi-ai-provider");
+      const savedSearchProvider = localStorage.getItem("sathi-search-provider");
+      if (savedProvider === "groq" || savedProvider === "gemini" || savedProvider === "openrouter") {
+        setProvider(savedProvider);
+      }
+      if (savedSearchProvider === "auto" || savedSearchProvider === "tavily" || savedSearchProvider === "langsearch" || savedSearchProvider === "you") {
+        setSearchProvider(savedSearchProvider);
+      }
+    } catch {}
+  }, []);
 
   // Follow the answer while it is written, unless the user scrolled up to read.
   useEffect(() => {
@@ -42,7 +57,21 @@ export function Chat() {
 
   function ask(text: string, attachment?: { name: string; type: string; data: string }) {
     stickToBottom.current = true;
-    send(text, search, attachment);
+    send(text, search, provider, searchProvider, attachment);
+  }
+
+  function changeProvider(value: AIProvider) {
+    setProvider(value);
+    try {
+      localStorage.setItem("sathi-ai-provider", value);
+    } catch {}
+  }
+
+  function changeSearchProvider(value: SearchProvider) {
+    setSearchProvider(value);
+    try {
+      localStorage.setItem("sathi-search-provider", value);
+    } catch {}
   }
 
   return (
@@ -104,7 +133,7 @@ export function Chat() {
                   message={m}
                   lang={lang}
                   finished={!isLast || !busy}
-                  onRetry={isLast && !busy ? () => retry(search) : undefined}
+                  onRetry={isLast && !busy ? () => retry(search, provider, searchProvider) : undefined}
                 />
               );
             })
@@ -121,7 +150,18 @@ export function Chat() {
       </div>
 
       <footer className="mx-auto w-full max-w-3xl px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <Composer lang={lang} busy={busy} search={search} onSearchChange={setSearch} onSend={ask} onStop={stop} />
+        <Composer
+          lang={lang}
+          busy={busy}
+          search={search}
+          provider={provider}
+          searchProvider={searchProvider}
+          onSearchChange={setSearch}
+          onProviderChange={changeProvider}
+          onSearchProviderChange={changeSearchProvider}
+          onSend={ask}
+          onStop={stop}
+        />
         <p className="mt-2 text-center text-xs text-muted">{t.disclaimer}</p>
       </footer>
     </div>

@@ -69,6 +69,13 @@ export function MessageBubble({ message, lang, finished, onRetry }: Props) {
         </div>
       )}
 
+      {message.model && (
+        <p className="mt-2 text-xs text-muted">
+          {lang === "ne" ? "मोडेल" : "Model"}: {message.model.provider === "openrouter" ? "OpenRouter" : message.model.provider === "gemini" ? "Gemini" : "Groq"} · {message.model.name}
+          {message.searchProvider && ` · ${lang === "ne" ? "खोज" : "Search"}: ${message.searchProvider === "langsearch" ? "LangSearch" : message.searchProvider === "you" ? "You.com" : "Tavily"}`}
+        </p>
+      )}
+
       {finished && message.content && (
         <div className="mt-3 flex gap-2">
           <CopyButton text={message.content} label={t.copy} done={t.copied} />

@@ -2,18 +2,33 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TEXT, type Lang } from "@/lib/text";
-import type { SearchMode } from "@/lib/types";
+import type { AIProvider, SearchMode, SearchProvider } from "@/lib/types";
 
 type Props = {
   lang: Lang;
   busy: boolean;
   search: SearchMode;
+  provider: AIProvider;
+  searchProvider: SearchProvider;
   onSearchChange: (mode: SearchMode) => void;
+  onProviderChange: (provider: AIProvider) => void;
+  onSearchProviderChange: (provider: SearchProvider) => void;
   onSend: (text: string, attachment?: { name: string; type: string; data: string }) => void;
   onStop: () => void;
 };
 
-export function Composer({ lang, busy, search, onSearchChange, onSend, onStop }: Props) {
+export function Composer({
+  lang,
+  busy,
+  search,
+  provider,
+  searchProvider,
+  onSearchChange,
+  onProviderChange,
+  onSearchProviderChange,
+  onSend,
+  onStop,
+}: Props) {
   const t = TEXT[lang];
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -111,7 +126,20 @@ export function Composer({ lang, busy, search, onSearchChange, onSend, onStop }:
       {fileError && <p role="alert" className="mt-2 text-sm text-red-600">{fileError}</p>}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label className="flex items-center gap-1 text-xs text-muted">
+            {t.aiProvider}
+            <select
+              value={provider}
+              disabled={busy}
+              onChange={(event) => onProviderChange(event.target.value as AIProvider)}
+              className="max-w-32 rounded-full border border-line bg-surface px-2 py-1.5 text-foreground disabled:opacity-50"
+            >
+              <option value="groq">Groq</option>
+              <option value="gemini">Gemini</option>
+              <option value="openrouter">OpenRouter</option>
+            </select>
+          </label>
           <span className="text-muted">🌐 {t.webSearch}</span>
           <div role="group" aria-label={t.webSearch} className="flex rounded-full border border-line p-0.5">
             {(["auto", "always", "off"] as const).map((mode) => (
@@ -126,6 +154,20 @@ export function Composer({ lang, busy, search, onSearchChange, onSend, onStop }:
               </button>
             ))}
           </div>
+          <label className="flex items-center gap-1 text-xs text-muted">
+            {t.searchProvider}
+            <select
+            value={searchProvider}
+            disabled={busy}
+            onChange={(event) => onSearchProviderChange(event.target.value as SearchProvider)}
+            className="max-w-44 rounded-full border border-line bg-surface px-2 py-1.5 text-foreground disabled:opacity-50"
+            >
+            <option value="auto">{t.searchProviders.auto}</option>
+            <option value="tavily">{t.searchProviders.tavily}</option>
+            <option value="langsearch">{t.searchProviders.langsearch}</option>
+            <option value="you">{t.searchProviders.you}</option>
+            </select>
+          </label>
           <input
             ref={filePicker}
             type="file"
@@ -143,6 +185,7 @@ export function Composer({ lang, busy, search, onSearchChange, onSend, onStop }:
           >
             📎 {t.attachFile}
           </button>
+          <span className="basis-full text-xs text-muted">{t.geminiUsageNote}</span>
         </div>
 
         {busy ? (

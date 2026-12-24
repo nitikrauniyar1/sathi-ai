@@ -1,6 +1,6 @@
 # Sathi AI (साथी)
 
-A simple text chatbot in English and Nepali, with web search.
+A simple chatbot in English and Nepali, with web search and image generation.
 Built with Next.js 16, React 19, Tailwind CSS 4 and TypeScript 7.
 
 ## Start in 4 steps
@@ -50,6 +50,17 @@ After changing a key, stop the app (Ctrl + C) and run `npm run dev` again.
 1. Create a key at https://you.com/platform.
 2. Paste it: `YDC_API_KEY=...`
 
+### 7. Cloudflare Workers AI: image generation
+1. Open **Workers AI** in the Cloudflare dashboard and create a Workers AI API token with **Workers AI - Read** and **Workers AI - Edit** permissions.
+2. Copy your Cloudflare **Account ID** and add both values to `.env.local`:
+
+       CLOUDFLARE_ACCOUNT_ID=...
+       CLOUDFLARE_API_TOKEN=...
+
+3. Restart the app, choose **Create image**, enter a description, and select **Generate image**. The app uses Cloudflare's `@cf/black-forest-labs/flux-1-schnell` model.
+
+Workers AI includes 10,000 Neurons per day at no charge. On the Workers Paid plan, usage above that allocation is billed at $0.011 per 1,000 Neurons; on the Free plan, requests fail after the free allocation. See [Cloudflare's current pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) and monitor usage in the Workers AI dashboard.
+
 Choose Groq, Gemini, or OpenRouter in the chat controls. Groq is the default. Gemini is automatically used for attachments and searched answers. For other answers, the selected AI is tried first, then the other configured providers; OpenRouter is last by default. Each answer shows the actual provider/model and the search provider used.
 
 Search defaults to Tavily, then tries LangSearch, then You.com if earlier services are not configured, error, or return no usable results. The search dropdown lets you choose which provider is tried first; it still falls back to the others.
@@ -64,6 +75,7 @@ Search defaults to Tavily, then tries LangSearch, then You.com if earlier servic
 | OpenRouter free models | availability and limits vary by model |
 | LangSearch | free daily token allowance; see the dashboard |
 | You.com | account credits and usage-based pricing; see the dashboard |
+| Cloudflare Workers AI | 10,000 Neurons per day; see [current pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
 
 The app tries two Groq models one after the other, which gives you more room.
 Free limits are good for learning and demos, **not for a large public audience**.
@@ -91,12 +103,12 @@ Do not type private information.
 | Name, texts, example questions | `lib/text.ts` and `components/Chat.tsx` |
 | Colors | top of `app/globals.css` |
 | How the AI behaves | `systemPrompt` in `app/api/chat/route.ts` |
-| AI model | see `.env.example` |
+| AI models and image generation | see `.env.example` and `app/api/images/route.ts` |
 
 ## Folders
 
-    app/          page, style and the chat API (app/api/chat)
-    components/   chat screen, message and input box
+    app/          page, style, chat API and image-generation API
+    components/   chat screen, image generator, message and input box
     hooks/        chat logic
     lib/          AI connection, web search, texts
 

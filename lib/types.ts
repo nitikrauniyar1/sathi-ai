@@ -1,4 +1,10 @@
-export type Source = { title: string; url: string };
+
+export type Source = {
+  title: string;
+  url: string;
+};
+
+export type SearchMode = "auto" | "always" | "off";
 
 export type Message = {
   id: string;
@@ -16,4 +22,10 @@ export type StreamEvent =
   | { type: "text"; value: string }
   | { type: "error"; value: ErrorCode };
 
-export type ErrorCode = "no-key" | "bad-key" | "rate-limit" | "unavailable" | "file-error" | "failed";
+export type ErrorCode =
+  | "no-key"
+  | "bad-key"
+  | "rate-limit"
+  | "unavailable"
+  | "file-error"
+  | "failed";
